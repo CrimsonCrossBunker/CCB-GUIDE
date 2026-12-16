@@ -267,9 +267,9 @@ function ccbDocsLabel(language: string | null) {
 }
 
 function ccbModCatalogLabel(language: string | null) {
-  if (language === "zh_CN") return "CCB MOD 目录";
-  if (language === "zh_TW") return "CCB MOD 目錄";
-  return "CCB MOD catalog";
+  if (language === "zh_CN") return "《净化协议》MOD 目录";
+  if (language === "zh_TW") return "《淨化協議》MOD 目錄";
+  return "Cleanwater Bomb MOD catalog";
 }
 
 type Attribution = { text: string; issueLinkText: string };
