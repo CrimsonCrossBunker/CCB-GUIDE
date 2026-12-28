@@ -98,6 +98,18 @@ function getMsgIdPlural(t: Translation): string {
         : t.str + "s";
 }
 
+const RAW_STRFMT_PLACEHOLDERS = [
+  "%1",
+  "%2",
+  "%3",
+  "%4",
+  "%5",
+  "%6",
+  "%7",
+  "%8",
+  "%9",
+];
+
 export function translate(
   t: Translation,
   needsPlural: boolean,
@@ -106,8 +118,15 @@ export function translate(
 ): string {
   const sg = getMsgId(t);
   const pl = needsPlural ? getMsgIdPlural(t) : "";
+  const ctxt =
+    typeof t === "object" &&
+    t !== null &&
+    "ctxt" in t &&
+    typeof t.ctxt === "string"
+      ? t.ctxt
+      : undefined;
   return (
-    i18n.dcnpgettext(domain, undefined, sg, pl, n) ||
+    i18n.dcnpgettext(domain, ctxt, sg, pl, n, ...RAW_STRFMT_PLACEHOLDERS) ||
     (n === 1 ? sg : (pl ?? sg))
   );
 }
@@ -1955,9 +1974,16 @@ const fetchJsonWithProgress = (
     return fetchGzippedJsonForGoogleBot(url);
   return new Promise((resolve, reject) => {
     const xhr = new XMLHttpRequest();
-    xhr.onload = (e) => {
-      if (xhr.response) resolve(xhr.response);
-      else reject(`Unknown error fetching JSON from ${url}`);
+    xhr.onload = () => {
+      if (xhr.status >= 200 && xhr.status < 300 && xhr.response) {
+        resolve(xhr.response);
+      } else {
+        const err: any = new Error(
+          `HTTP ${xhr.status} (${xhr.statusText}) fetching ${url}`,
+        );
+        err.status = xhr.status;
+        reject(err);
+      }
     };
     xhr.onprogress = (e) => {
       if (e.lengthComputable) progress(e.loaded, e.total);
@@ -2048,11 +2074,15 @@ const fetchLocaleJson = async (
   );
 };
 
-async function retry<T>(promiseGenerator: () => Promise<T>) {
+async function retry<T>(
+  promiseGenerator: () => Promise<T>,
+  { allowNotFound = false }: { allowNotFound?: boolean } = {},
+): Promise<T | null> {
   while (true) {
     try {
       return await promiseGenerator();
-    } catch (e) {
+    } catch (e: any) {
+      if (allowNotFound && e?.status === 404) return null;
       console.error(e);
       await new Promise((r) => setTimeout(r, 2000));
     }
@@ -2084,24 +2114,28 @@ export const data = {
         }),
       ),
       locale &&
-        retry(() =>
-          fetchLocaleJson(version, locale, (receivedBytes, totalBytes) => {
-            totals[1] = totalBytes;
-            receiveds[1] = receivedBytes;
-            updateProgress();
-          }),
+        retry(
+          () =>
+            fetchLocaleJson(version, locale, (receivedBytes, totalBytes) => {
+              totals[1] = totalBytes;
+              receiveds[1] = receivedBytes;
+              updateProgress();
+            }),
+          { allowNotFound: true },
         ),
       locale?.startsWith("zh_") &&
-        retry(() =>
-          fetchLocaleJson(
-            version,
-            locale + "_pinyin",
-            (receivedBytes, totalBytes) => {
-              totals[2] = totalBytes;
-              receiveds[2] = receivedBytes;
-              updateProgress();
-            },
-          ),
+        retry(
+          () =>
+            fetchLocaleJson(
+              version,
+              locale + "_pinyin",
+              (receivedBytes, totalBytes) => {
+                totals[2] = totalBytes;
+                receiveds[2] = receivedBytes;
+                updateProgress();
+              },
+            ),
+          { allowNotFound: true },
         ),
     ]);
     const cddaData = new CddaData(

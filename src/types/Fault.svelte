@@ -78,7 +78,9 @@ const fault_flag_descriptions: Record<string, string> = {
       </ul>
     </dd>
   </dl>
-  <p style="color: var(--cata-color-gray)">{singular(item.description)}</p>
+  <p style="color: var(--cata-color-gray)">
+    {singular(item.description).replace(/%(?:1\$)?s/g, t("item"))}
+  </p>
 </section>
 
 {#if mendingMethods.length}

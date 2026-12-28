@@ -58,40 +58,12 @@ data.setVersion(version, locale);
 
 const tilesets = [
   {
-    name: "AltiCa",
-    url: "https://raw.githubusercontent.com/CrimsonCrossBunker/Cataclysm-Cleanwater-Bomb/{version}/gfx/Altica",
-  },
-  {
-    name: "BrownLikeBears",
-    url: "https://raw.githubusercontent.com/CrimsonCrossBunker/Cataclysm-Cleanwater-Bomb/{version}/gfx/BrownLikeBears",
+    name: "UndeadPeople",
+    url: "https://raw.githubusercontent.com/CrimsonCrossBunker/Cataclysm-Cleanwater-Bomb/{version}/gfx/UNDEAD_PEOPLE",
   },
   {
     name: "Chibi_Ultica",
     url: "https://raw.githubusercontent.com/CrimsonCrossBunker/Cataclysm-Cleanwater-Bomb/{version}/gfx/ChibiUltica",
-  },
-  {
-    name: "Cuteclysm(Alpha)",
-    url: "https://raw.githubusercontent.com/CrimsonCrossBunker/Cataclysm-Cleanwater-Bomb/{version}/gfx/Cuteclysm",
-  },
-  {
-    name: "Hollow Moon",
-    url: "https://raw.githubusercontent.com/CrimsonCrossBunker/Cataclysm-Cleanwater-Bomb/{version}/gfx/HollowMoon",
-  },
-  {
-    name: "MSXotto+",
-    url: "https://raw.githubusercontent.com/CrimsonCrossBunker/Cataclysm-Cleanwater-Bomb/{version}/gfx/MshockXotto%2B",
-  },
-  {
-    name: "NeoDays",
-    url: "https://raw.githubusercontent.com/CrimsonCrossBunker/Cataclysm-Cleanwater-Bomb/{version}/gfx/NeoDaysTileset",
-  },
-  {
-    name: "RetroDays",
-    url: "https://raw.githubusercontent.com/CrimsonCrossBunker/Cataclysm-Cleanwater-Bomb/{version}/gfx/RetroDaysTileset",
-  },
-  {
-    name: "UltiCa",
-    url: "https://raw.githubusercontent.com/CrimsonCrossBunker/Cataclysm-Cleanwater-Bomb/{version}/gfx/UltimateCataclysm",
   },
 ];
 
@@ -498,6 +470,10 @@ async function getRandomPage() {
 let randomPage: string | null = null;
 function newRandomPage() {
   getRandomPage().then((r) => {
+    if (!r) {
+      randomPage = null;
+      return;
+    }
     randomPage = `${import.meta.env.BASE_URL}${mapType(r.type)}/${r.id}${
       location.search
     }`;
