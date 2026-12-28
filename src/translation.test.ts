@@ -1,7 +1,13 @@
 import makeI18n from "gettext.js";
 import { expect, test } from "vitest";
 
-import { CddaData, normalizePluralCatalogEntries } from "./data";
+import {
+  CddaData,
+  i18n,
+  normalizePluralCatalogEntries,
+  singular,
+  singularName,
+} from "./data";
 
 test("normalizes collapsed one-form plural translations", () => {
   const data = new CddaData([
@@ -60,4 +66,42 @@ test("keeps correctly generated plural arrays unchanged", () => {
   );
 
   expect(normalized[".22 LR"]).toBe(translation);
+});
+
+test("preserves positional printf placeholders (%1$s) and msgctxt in translate()", () => {
+  expect(singular("The tip of the %1$s has been bent.")).toBe(
+    "The tip of the %1$s has been bent.",
+  );
+
+  i18n.loadJSON({
+    "": {
+      language: "zh_CN",
+      "plural-forms": "nplurals=1; plural=0;",
+    },
+    "clean water": ["净水"],
+    "weapon\u0004pike": ["长矛"],
+    "The tip of the %1$s has been bent.": "%1$s的尖端弯了。",
+  });
+  i18n.setLocale("zh_CN");
+  try {
+    expect(
+      singularName({
+        type: "ITEM",
+        id: "water_clean",
+        name: { str_sp: "clean water" },
+      }),
+    ).toBe("净水");
+    expect(
+      singularName({
+        type: "ITEM",
+        id: "pike",
+        name: { ctxt: "weapon", str: "pike", str_pl: "pikes" },
+      }),
+    ).toBe("长矛");
+    expect(singular("The tip of the %1$s has been bent.")).toBe(
+      "%1$s的尖端弯了。",
+    );
+  } finally {
+    i18n.setLocale("en");
+  }
 });

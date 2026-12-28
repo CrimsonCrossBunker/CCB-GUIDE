@@ -12,7 +12,7 @@ const { buildNum, sha } = JSON.parse(
 const update = process.argv[2] === "latest";
 const dataUrl = update
   ? "https://raw.githubusercontent.com/CrimsonCrossBunker/CCB-GUIDE-DATA/main/data/latest/all.json"
-  : `https://raw.githubusercontent.com/nornagon/cdda-data/main/data/${buildNum}/all.json`;
+  : `https://raw.githubusercontent.com/CrimsonCrossBunker/CCB-GUIDE-DATA/main/data/${buildNum}/all.json`;
 const __dirname = url.fileURLToPath(new URL(".", import.meta.url));
 
 function computeSha(file) {
