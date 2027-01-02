@@ -2001,7 +2001,11 @@ const fetchJsonWithProgress = (
 ): Promise<any> => {
   // GoogleBot has a 15MB limit on the size of the response, so we need to
   // serve it double-gzipped JSON.
-  if (/latest/.test(url) && /googlebot/i.test(navigator.userAgent))
+  if (
+    /raw\.githubusercontent\.com/.test(url) &&
+    /latest/.test(url) &&
+    /googlebot/i.test(navigator.userAgent)
+  )
     return fetchGzippedJsonForGoogleBot(url);
   return new Promise((resolve, reject) => {
     const xhr = new XMLHttpRequest();
@@ -2090,24 +2094,102 @@ const fetchJsonWithIncorrectProgress = async (
   return JSON.parse(result);
 };
 
+export const DATA_BASE_URLS = [
+  "https://cdn.jsdelivr.net/gh/CrimsonCrossBunker/CCB-GUIDE-DATA@main",
+  "https://raw.githubusercontent.com/CrimsonCrossBunker/CCB-GUIDE-DATA/main",
+] as const;
+
+export async function fetchDataJsonWithFallback(
+  relativePath: string,
+  progress: (receivedBytes: number, totalBytes: number) => void,
+  {
+    timeoutMs = 20000,
+    baseUrls = DATA_BASE_URLS,
+    fetcher = fetchJsonWithProgress,
+  }: {
+    timeoutMs?: number;
+    baseUrls?: readonly string[];
+    fetcher?: typeof fetchJsonWithProgress;
+  } = {},
+): Promise<any> {
+  let lastError: unknown = null;
+  let sawNonNotFound = false;
+  for (const baseUrl of baseUrls) {
+    try {
+      return await fetcher(`${baseUrl}/${relativePath}`, progress, timeoutMs);
+    } catch (e: any) {
+      progress(0, 0);
+      if (e?.status !== 404) {
+        sawNonNotFound = true;
+      }
+      lastError = e;
+    }
+  }
+  if (!sawNonNotFound) {
+    const err: any =
+      lastError instanceof Error
+        ? lastError
+        : new Error(`HTTP 404 fetching ${relativePath}`);
+    err.status = 404;
+    throw err;
+  }
+  if (lastError instanceof Error) {
+    if ((lastError as any).status === 404) {
+      const err: any = new Error(lastError.message);
+      err.status = 502;
+      throw err;
+    }
+    throw lastError;
+  }
+  throw new Error(String(lastError ?? `Failed to fetch ${relativePath}`));
+}
+
+export async function fetchBuildsJson(
+  baseUrls: readonly string[] = DATA_BASE_URLS,
+  fetchImpl: typeof fetch = fetch,
+): Promise<any[]> {
+  let lastError: unknown = null;
+  for (const baseUrl of baseUrls) {
+    try {
+      const res = await fetchImpl(`${baseUrl}/builds.json`);
+      if (!res.ok) {
+        throw new Error(`HTTP ${res.status} (${res.statusText})`);
+      }
+      return await res.json();
+    } catch (e: unknown) {
+      lastError = e;
+    }
+  }
+  throw lastError instanceof Error
+    ? lastError
+    : new Error(String(lastError ?? "Failed to fetch builds.json"));
+}
+
 const fetchJson = async (
   version: string,
   progress: (receivedBytes: number, totalBytes: number) => void,
 ) => {
-  return fetchJsonWithProgress(
-    `https://raw.githubusercontent.com/CrimsonCrossBunker/CCB-GUIDE-DATA/main/data/${version}/all.json`,
-    progress,
-  );
+  return fetchDataJsonWithFallback(`data/${version}/all.json`, progress);
 };
 
 const fetchLocaleJson = async (
   version: string,
   locale: string,
   progress: (receivedBytes: number, totalBytes: number) => void,
+  timeoutMs = 20000,
 ) => {
-  return fetchJsonWithProgress(
-    `https://raw.githubusercontent.com/CrimsonCrossBunker/CCB-GUIDE-DATA/main/data/${version}/lang/${locale}.json`,
+  return fetchDataJsonWithFallback(
+    `data/${version}/lang/${locale}.json`,
     progress,
+    { timeoutMs },
+  );
+};
+
+const fetchItemCatalogJson = async (version: string, timeoutMs = 12000) => {
+  return fetchDataJsonWithFallback(
+    `data/${version}/catalog_items.json`,
+    () => {},
+    { timeoutMs },
   );
 };
 
@@ -2139,21 +2221,94 @@ const loadProgressStore = writable<[number, number] | null>(null);
 export const loadProgress = { subscribe: loadProgressStore.subscribe };
 const loadErrorStore = writable<string | null>(null);
 export const loadError = { subscribe: loadErrorStore.subscribe };
+const catalogDataStore = writable<CddaData | null>(null);
+export const catalogData = { subscribe: catalogDataStore.subscribe };
 let _hasSetVersion = false;
 const { subscribe, set } = writable<CddaData | null>(null);
 export const data = {
   subscribe,
-  async setVersion(version: string, locale: string | null) {
+  async setVersion(
+    version: string,
+    locale: string | null,
+    options?: { preferItemCatalog?: boolean },
+  ) {
     if (_hasSetVersion) throw new Error("can only set version once");
     _hasSetVersion = true;
     loadErrorStore.set(null);
+    catalogDataStore.set(null);
     let totals = [0, 0, 0];
     let receiveds = [0, 0, 0];
+    let fullDataReady = false;
     const updateProgress = () => {
       const total = totals.reduce((a, b) => a + b, 0);
       const received = receiveds.reduce((a, b) => a + b, 0);
       loadProgressStore.set([received, total]);
     };
+    const registerCatalogs = (
+      cddaData: CddaData,
+      localeJson: JsonData | null | undefined,
+      pinyinNameJson: JsonData | null | undefined,
+    ) => {
+      if (locale && localeJson) {
+        loadLocaleCatalog(
+          i18n,
+          locale,
+          normalizePluralCatalogEntries(localeJson, cddaData),
+        );
+        if (pinyinNameJson) {
+          if (!pinyinNameJson[""] && localeJson[""]) {
+            pinyinNameJson[""] = localeJson[""];
+          }
+          loadLocaleCatalog(
+            i18n,
+            locale,
+            normalizePluralCatalogEntries(pinyinNameJson, cddaData),
+            "pinyin",
+          );
+        }
+        i18n.setLocale(locale);
+      }
+    };
+    if (options?.preferItemCatalog) {
+      Promise.all([
+        retry(() => fetchItemCatalogJson(version), {
+          allowNotFound: true,
+          maxRetries: 0,
+        }),
+        locale
+          ? retry(
+              () =>
+                fetchLocaleJson(version, `${locale}_items`, () => {}, 12000),
+              { allowNotFound: true, maxRetries: 0 },
+            )
+          : Promise.resolve(null),
+        locale?.startsWith("zh_")
+          ? retry(
+              () =>
+                fetchLocaleJson(
+                  version,
+                  `${locale}_items_pinyin`,
+                  () => {},
+                  12000,
+                ),
+              { allowNotFound: true, maxRetries: 0 },
+            )
+          : Promise.resolve(null),
+      ])
+        .then(([catalogJson, catalogLocaleJson, catalogPinyinJson]) => {
+          if (fullDataReady || !catalogJson?.data) return;
+          const slimData = new CddaData(
+            catalogJson.data,
+            catalogJson.build_number,
+            catalogJson.release,
+          );
+          registerCatalogs(slimData, catalogLocaleJson, catalogPinyinJson);
+          catalogDataStore.set(slimData);
+        })
+        .catch(() => {
+          // Split catalog packs are optional accelerators; full all.json remains authoritative.
+        });
+    }
     try {
       const [dataJson, localeJson, pinyinNameJson] = await Promise.all([
         retry(() =>
@@ -2191,31 +2346,15 @@ export const data = {
       if (!dataJson) {
         throw new Error(`No data returned for version ${version}`);
       }
+      fullDataReady = true;
       const cddaData = new CddaData(
         dataJson.data,
         dataJson.build_number,
         dataJson.release,
       );
-      if (locale && localeJson) {
-        loadLocaleCatalog(
-          i18n,
-          locale,
-          normalizePluralCatalogEntries(localeJson, cddaData),
-        );
-        if (pinyinNameJson) {
-          if (!pinyinNameJson[""] && localeJson[""]) {
-            pinyinNameJson[""] = localeJson[""];
-          }
-          loadLocaleCatalog(
-            i18n,
-            locale,
-            normalizePluralCatalogEntries(pinyinNameJson, cddaData),
-            "pinyin",
-          );
-        }
-        i18n.setLocale(locale);
-      }
+      registerCatalogs(cddaData, localeJson, pinyinNameJson);
       set(cddaData);
+      catalogDataStore.set(null);
     } catch (e: any) {
       _hasSetVersion = false;
       loadErrorStore.set(e?.message ?? String(e));
