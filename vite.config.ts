@@ -52,7 +52,7 @@ export default defineConfig({
           {
             // latest data and language catalogs update regularly; fall back to cache on slow networks.
             urlPattern:
-              /^https:\/\/raw\.githubusercontent\.com\/.*\/latest\/(?:all|lang\/[^/]+)\.json$/,
+              /^https:\/\/(?:cdn\.jsdelivr\.net\/gh\/CrimsonCrossBunker\/CCB-GUIDE-DATA@main|raw\.githubusercontent\.com\/CrimsonCrossBunker\/CCB-GUIDE-DATA\/main)\/data\/latest\/(?:all|catalog_items|lang\/[^/]+)\.json$/,
             handler: "NetworkFirst",
             options: {
               cacheName: "ccb-guide-latest-data",
@@ -60,9 +60,9 @@ export default defineConfig({
             },
           },
           {
-            // Versioned data and language catalogs (including pinyin) are immutable.
+            // Versioned data and language catalogs (including pinyin and split packs) are immutable.
             urlPattern:
-              /^https:\/\/raw\.githubusercontent\.com\/.*\/data\/(?!latest\/)[^/]+\/(?:all|lang\/[^/]+)\.json$/,
+              /^https:\/\/(?:cdn\.jsdelivr\.net\/gh\/CrimsonCrossBunker\/CCB-GUIDE-DATA@main|raw\.githubusercontent\.com\/CrimsonCrossBunker\/CCB-GUIDE-DATA\/main)\/data\/(?!latest\/)[^/]+\/(?:all|catalog_items|lang\/[^/]+)\.json$/,
             handler: "CacheFirst",
             options: {
               cacheName: "ccb-guide-versioned-data",

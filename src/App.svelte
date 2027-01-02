@@ -2,7 +2,9 @@
 import Thing from "./Thing.svelte";
 import {
   CddaData,
+  catalogData,
   data,
+  fetchBuildsJson,
   loadError,
   loadProgress,
   mapType,
@@ -47,21 +49,17 @@ let builds:
     }[]
   | null = null;
 
-fetch(
-  "https://raw.githubusercontent.com/CrimsonCrossBunker/CCB-GUIDE-DATA/main/builds.json",
-)
-  .then((d) => d.json())
+fetchBuildsJson()
   .then((b) => {
     builds = b;
   })
-  .catch((e) => {
+  .catch((e: unknown) => {
     console.error(e);
   });
 
 const url = new URL(location.href);
 const version = url.searchParams.get("v") ?? "latest";
 const locale = url.searchParams.get("lang");
-data.setVersion(version, locale);
 
 const tilesets = [
   {
@@ -133,7 +131,13 @@ $: if (item && item.id && $data && $data.byIdMaybe(item.type as any, item.id)) {
   document.title = "Cataclysm: Cleanwater Bomb Guide";
 }
 
+const isItemCatalogRoute = (it: { type: string; id: string } | null) =>
+  it?.type === "item" && !it.id;
+
 load();
+data.setVersion(version, locale, {
+  preferItemCatalog: isItemCatalogRoute(item),
+});
 
 // Throttle replaceState to avoid browser warnings.
 // |throttle| isn't defined when running tests for some reason.
@@ -175,12 +179,18 @@ function maybeNavigate(event: MouseEvent) {
       event.preventDefault();
       history.pushState(null, "", pathname + location.search);
       load();
+      data.setVersion(version, locale, {
+        preferItemCatalog: item?.type === "item" && !item.id,
+      });
     }
   }
 }
 
 window.addEventListener("popstate", () => {
   load();
+  data.setVersion(version, locale, {
+    preferItemCatalog: item?.type === "item" && !item.id,
+  });
 });
 
 let deferredPrompt: any;
@@ -544,17 +554,46 @@ function langHref(lang: string, href: string) {
 <main>
   {#if item}
     {#if $data}
-      {#key item}
+      {#key `${item.type}:${item.id}:full`}
         {#if item.id}
           <Thing {item} data={$data} />
         {:else}
           <Catalog type={item.type} data={$data} />
         {/if}
       {/key}
+    {:else if !item.id && item.type === "item" && $catalogData}
+      <p style="color: var(--cata-color-gray); margin-top: 0">
+        {#if $loadError}
+          <span style="color: var(--cata-color-red)">{$loadError}</span>
+          <button
+            on:click={() =>
+              data.setVersion(version, locale, {
+                preferItemCatalog: isItemCatalogRoute(item),
+              })}>
+            {t("Retry")}
+          </button>
+        {:else}
+          <em>{t("Loading...")}</em>
+          {#if $loadProgress}
+            ({($loadProgress[0] / 1024 / 1024).toFixed(1)}/{(
+              $loadProgress[1] /
+              1024 /
+              1024
+            ).toFixed(1)} MB)
+          {/if}
+        {/if}
+      </p>
+      {#key `${item.type}:catalog`}
+        <Catalog type={item.type} data={$catalogData} />
+      {/key}
     {:else if $loadError}
       <div style="color: var(--cata-color-red)">
         <p>{$loadError}</p>
-        <button on:click={() => data.setVersion(version, locale)}>
+        <button
+          on:click={() =>
+            data.setVersion(version, locale, {
+              preferItemCatalog: item?.type === "item" && !item.id,
+            })}>
           {t("Retry")}
         </button>
       </div>
