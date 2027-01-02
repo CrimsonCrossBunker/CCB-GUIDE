@@ -1964,9 +1964,40 @@ export function breathabilityFromRating(br: BreathabilityRating): number {
   return 0;
 }
 
+// Register a catalog directly under the requested locale so gettext.js stores
+// both messages and plural-forms under the active locale key (e.g. zh-CN/zh-TW)
+// instead of only the catalog header's generic "zh" key.
+export function loadLocaleCatalog(
+  targetI18n: Gettext,
+  locale: string,
+  catalog: JsonData,
+  domain = "messages",
+) {
+  const { "": rawHeaders, ...messages } = catalog;
+  const headers = rawHeaders as
+    | { language?: string; "plural-forms"?: string }
+    | undefined;
+  if (!headers || !headers["plural-forms"]) {
+    throw new Error(
+      'Wrong JSON, it must have an empty key ("") with "plural-forms" information',
+    );
+  }
+  targetI18n.loadJSON(
+    {
+      "": {
+        language: locale,
+        "plural-forms": headers["plural-forms"],
+      },
+      ...messages,
+    },
+    domain,
+  );
+}
+
 const fetchJsonWithProgress = (
   url: string,
   progress: (receivedBytes: number, totalBytes: number) => void,
+  timeoutMs = 20000,
 ): Promise<any> => {
   // GoogleBot has a 15MB limit on the size of the response, so we need to
   // serve it double-gzipped JSON.
@@ -1989,11 +2020,17 @@ const fetchJsonWithProgress = (
       if (e.lengthComputable) progress(e.loaded, e.total);
     };
     xhr.onerror = () => {
-      reject(`Error ${xhr.status} (${xhr.statusText}) fetching ${url}`);
+      reject(
+        new Error(`Error ${xhr.status} (${xhr.statusText}) fetching ${url}`),
+      );
+    };
+    xhr.ontimeout = () => {
+      reject(new Error(`Timed out after ${timeoutMs}ms fetching ${url}`));
     };
     xhr.onabort = () => {
-      reject(`Aborted while fetching ${url}`);
+      reject(new Error(`Aborted while fetching ${url}`));
     };
+    xhr.timeout = timeoutMs;
     xhr.open("GET", url);
     xhr.responseType = "json";
     xhr.send();
@@ -2076,21 +2113,32 @@ const fetchLocaleJson = async (
 
 async function retry<T>(
   promiseGenerator: () => Promise<T>,
-  { allowNotFound = false }: { allowNotFound?: boolean } = {},
+  {
+    allowNotFound = false,
+    maxRetries = 3,
+  }: { allowNotFound?: boolean; maxRetries?: number } = {},
 ): Promise<T | null> {
+  let attempt = 0;
   while (true) {
     try {
       return await promiseGenerator();
     } catch (e: any) {
       if (allowNotFound && e?.status === 404) return null;
       console.error(e);
-      await new Promise((r) => setTimeout(r, 2000));
+      if (attempt >= maxRetries) {
+        throw e instanceof Error ? e : new Error(String(e));
+      }
+      const delayMs = 1000 * Math.pow(2, attempt);
+      attempt += 1;
+      await new Promise((r) => setTimeout(r, delayMs));
     }
   }
 }
 
 const loadProgressStore = writable<[number, number] | null>(null);
 export const loadProgress = { subscribe: loadProgressStore.subscribe };
+const loadErrorStore = writable<string | null>(null);
+export const loadError = { subscribe: loadErrorStore.subscribe };
 let _hasSetVersion = false;
 const { subscribe, set } = writable<CddaData | null>(null);
 export const data = {
@@ -2098,6 +2146,7 @@ export const data = {
   async setVersion(version: string, locale: string | null) {
     if (_hasSetVersion) throw new Error("can only set version once");
     _hasSetVersion = true;
+    loadErrorStore.set(null);
     let totals = [0, 0, 0];
     let receiveds = [0, 0, 0];
     const updateProgress = () => {
@@ -2105,56 +2154,72 @@ export const data = {
       const received = receiveds.reduce((a, b) => a + b, 0);
       loadProgressStore.set([received, total]);
     };
-    const [dataJson, localeJson, pinyinNameJson] = await Promise.all([
-      retry(() =>
-        fetchJson(version, (receivedBytes, totalBytes) => {
-          totals[0] = totalBytes;
-          receiveds[0] = receivedBytes;
-          updateProgress();
-        }),
-      ),
-      locale &&
-        retry(
-          () =>
-            fetchLocaleJson(version, locale, (receivedBytes, totalBytes) => {
-              totals[1] = totalBytes;
-              receiveds[1] = receivedBytes;
-              updateProgress();
-            }),
-          { allowNotFound: true },
+    try {
+      const [dataJson, localeJson, pinyinNameJson] = await Promise.all([
+        retry(() =>
+          fetchJson(version, (receivedBytes, totalBytes) => {
+            totals[0] = totalBytes;
+            receiveds[0] = receivedBytes;
+            updateProgress();
+          }),
         ),
-      locale?.startsWith("zh_") &&
-        retry(
-          () =>
-            fetchLocaleJson(
-              version,
-              locale + "_pinyin",
-              (receivedBytes, totalBytes) => {
-                totals[2] = totalBytes;
-                receiveds[2] = receivedBytes;
+        locale &&
+          retry(
+            () =>
+              fetchLocaleJson(version, locale, (receivedBytes, totalBytes) => {
+                totals[1] = totalBytes;
+                receiveds[1] = receivedBytes;
                 updateProgress();
-              },
-            ),
-          { allowNotFound: true },
-        ),
-    ]);
-    const cddaData = new CddaData(
-      dataJson.data,
-      dataJson.build_number,
-      dataJson.release,
-    );
-    if (locale && localeJson) {
-      if (pinyinNameJson) pinyinNameJson[""] = localeJson[""];
-      i18n.loadJSON(normalizePluralCatalogEntries(localeJson, cddaData));
-      i18n.setLocale(locale);
-      if (pinyinNameJson) {
-        i18n.loadJSON(
-          normalizePluralCatalogEntries(pinyinNameJson, cddaData),
-          "pinyin",
-        );
+              }),
+            { allowNotFound: true },
+          ),
+        locale?.startsWith("zh_") &&
+          retry(
+            () =>
+              fetchLocaleJson(
+                version,
+                locale + "_pinyin",
+                (receivedBytes, totalBytes) => {
+                  totals[2] = totalBytes;
+                  receiveds[2] = receivedBytes;
+                  updateProgress();
+                },
+              ),
+            { allowNotFound: true },
+          ),
+      ]);
+      if (!dataJson) {
+        throw new Error(`No data returned for version ${version}`);
       }
+      const cddaData = new CddaData(
+        dataJson.data,
+        dataJson.build_number,
+        dataJson.release,
+      );
+      if (locale && localeJson) {
+        loadLocaleCatalog(
+          i18n,
+          locale,
+          normalizePluralCatalogEntries(localeJson, cddaData),
+        );
+        if (pinyinNameJson) {
+          if (!pinyinNameJson[""] && localeJson[""]) {
+            pinyinNameJson[""] = localeJson[""];
+          }
+          loadLocaleCatalog(
+            i18n,
+            locale,
+            normalizePluralCatalogEntries(pinyinNameJson, cddaData),
+            "pinyin",
+          );
+        }
+        i18n.setLocale(locale);
+      }
+      set(cddaData);
+    } catch (e: any) {
+      _hasSetVersion = false;
+      loadErrorStore.set(e?.message ?? String(e));
     }
-    set(cddaData);
   },
 };
 

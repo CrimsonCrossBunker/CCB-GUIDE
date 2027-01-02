@@ -4,6 +4,7 @@ import { expect, test } from "vitest";
 import {
   CddaData,
   i18n,
+  loadLocaleCatalog,
   normalizePluralCatalogEntries,
   singular,
   singularName,
@@ -105,3 +106,47 @@ test("preserves positional printf placeholders (%1$s) and msgctxt in translate()
     i18n.setLocale("en");
   }
 });
+
+test.each(["zh_CN", "zh_TW"])(
+  "registers generic 'zh' plural-forms under active %s locale",
+  (locale) => {
+    const gettext = makeI18n();
+    const catalog = {
+      "": {
+        language: "zh",
+        "plural-forms": "nplurals=1; plural=0;",
+      },
+      "ornate leather gloves (pair)": ["华丽皮革手套（一对）"],
+    };
+    const pinyin = {
+      "": {
+        language: "zh",
+        "plural-forms": "nplurals=1; plural=0;",
+      },
+      "ornate leather gloves (pair)": ["huali pige shoutao"],
+    };
+
+    loadLocaleCatalog(gettext, locale, catalog);
+    loadLocaleCatalog(gettext, locale, pinyin, "pinyin");
+    gettext.setLocale(locale);
+
+    expect(
+      gettext.dcnpgettext(
+        undefined,
+        undefined,
+        "ornate leather gloves (pair)",
+        "ornate leather gloves (pair)",
+        2,
+      ),
+    ).toBe("华丽皮革手套（一对）");
+    expect(
+      gettext.dcnpgettext(
+        "pinyin",
+        undefined,
+        "ornate leather gloves (pair)",
+        "ornate leather gloves (pair)",
+        2,
+      ),
+    ).toBe("huali pige shoutao");
+  },
+);

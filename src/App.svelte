@@ -1,6 +1,13 @@
 <script lang="ts">
 import Thing from "./Thing.svelte";
-import { CddaData, data, loadProgress, mapType, singularName } from "./data";
+import {
+  CddaData,
+  data,
+  loadError,
+  loadProgress,
+  mapType,
+  singularName,
+} from "./data";
 import { tileData } from "./tile-data";
 import SearchResults from "./SearchResults.svelte";
 import Catalog from "./Catalog.svelte";
@@ -544,6 +551,13 @@ function langHref(lang: string, href: string) {
           <Catalog type={item.type} data={$data} />
         {/if}
       {/key}
+    {:else if $loadError}
+      <div style="color: var(--cata-color-red)">
+        <p>{$loadError}</p>
+        <button on:click={() => data.setVersion(version, locale)}>
+          {t("Retry")}
+        </button>
+      </div>
     {:else}
       <span style="color: var(--cata-color-gray)">
         <em>{t("Loading...")}</em>
@@ -561,6 +575,13 @@ function langHref(lang: string, href: string) {
       {#key renderedSearch}
         <SearchResults data={$data} search={renderedSearch} />
       {/key}
+    {:else if $loadError}
+      <div style="color: var(--cata-color-red)">
+        <p>{$loadError}</p>
+        <button on:click={() => data.setVersion(version, locale)}>
+          {t("Retry")}
+        </button>
+      </div>
     {:else}
       <span style="color: var(--cata-color-gray)">
         <em>{t("Loading...")}</em>

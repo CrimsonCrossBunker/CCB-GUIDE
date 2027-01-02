@@ -50,21 +50,27 @@ export default defineConfig({
         navigateFallback: "index.html",
         runtimeCaching: [
           {
-            // latest/all.json updates regularly, so try the network first.
+            // latest data and language catalogs update regularly; fall back to cache on slow networks.
             urlPattern:
-              /^https:\/\/raw\.githubusercontent\.com\/.*\/latest\/all\.json$/,
+              /^https:\/\/raw\.githubusercontent\.com\/.*\/latest\/(?:all|lang\/[^/]+)\.json$/,
             handler: "NetworkFirst",
+            options: {
+              cacheName: "ccb-guide-latest-data",
+              networkTimeoutSeconds: 4,
+            },
           },
           {
-            // the other all.json files are the same forever, so if we have
-            // them from the cache they are fine.
+            // Versioned data and language catalogs (including pinyin) are immutable.
             urlPattern:
-              /^https:\/\/raw\.githubusercontent\.com\/.*\/all\.json$/,
+              /^https:\/\/raw\.githubusercontent\.com\/.*\/data\/(?!latest\/)[^/]+\/(?:all|lang\/[^/]+)\.json$/,
             handler: "CacheFirst",
+            options: {
+              cacheName: "ccb-guide-versioned-data",
+            },
           },
           {
             // Use saved translations if possible, update in the background.
-            urlPattern: /^https:\/\/cds.svc.transifex.net\//,
+            urlPattern: /^https:\/\/cds\.(?:svc|static)\.transifex\.net\//,
             handler: "StaleWhileRevalidate",
           },
         ],

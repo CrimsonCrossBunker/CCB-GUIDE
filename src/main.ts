@@ -31,10 +31,11 @@ if (location.hash) {
 
 const url = new URL(location.href);
 const locale = url.searchParams.get("lang");
+start();
 if (locale) {
-  tx.setCurrentLocale(locale).then(start, start);
-} else {
-  start();
+  tx.setCurrentLocale(locale).catch((e: unknown) => {
+    console.error("Failed to load UI translations:", e);
+  });
 }
 function start() {
   mount(App, {
